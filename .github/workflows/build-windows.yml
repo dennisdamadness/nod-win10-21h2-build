@@ -16,8 +16,9 @@ jobs:
           git clone https://github.com/n8n-io/nod.git nod
           cd nod
           git checkout 0e04b9c
-          git apply ../nod-win10-21h2.patch
-          git status
+          git apply --check --whitespace=fix ../nod-win10-21h2.patch
+          git apply --whitespace=fix ../nod-win10-21h2.patch
+          Select-String -Path Dockerfile.workspace -Pattern "FROM "
 
       - name: Configurar Node.js 24
         uses: actions/setup-node@v4
