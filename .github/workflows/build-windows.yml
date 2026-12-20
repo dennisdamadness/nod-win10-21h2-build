@@ -1,0 +1,60 @@
+name: Build Nod Windows 10 (21H2+)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repo de parche
+        uses: actions/checkout@v4
+
+      - name: Clonar n8n-io/nod en commit base 0e04b9c
+        shell: pwsh
+        run: |
+          git clone https://github.com/n8n-io/nod.git nod
+          cd nod
+          git checkout 0e04b9c
+          git apply ../nod-win10-21h2.patch
+          git status
+
+      - name: Configurar Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Configurar Go (si el runtime de Windows lo requiere)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Habilitar Corepack (pnpm) e instalar dependencias
+        shell: pwsh
+        run: |
+          corepack enable
+          cd nod
+          pnpm install --frozen-lockfile
+
+      - name: Ejecutar tests de instalación en Windows
+        shell: pwsh
+        run: |
+          cd nod
+          node --test deployment/n8n/install.test.mjs
+
+      - name: Instalar NSIS
+        shell: pwsh
+        run: choco install nsis -y
+
+      - name: Preparar runtime de Windows y compilar instalador
+        shell: pwsh
+        run: |
+          cd nod
+          pnpm run desktop:windows:prepare
+          pnpm run desktop:windows:build
+
+      - name: Subir instalador (.exe) como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nod-windows-10-21h2-installer
+          path: nod/desktop/**/*.exe
