@@ -48,11 +48,33 @@ jobs:
           cd nod
           pnpm install --frozen-lockfile
 
+      - name: Inspeccionar scripts de runtime antes de preparar
+        shell: bash
+        run: |
+          cd nod
+          echo "=== Buscando referencias a docker / sha256 / inspect / save / tag / buildx / image ==="
+          grep -nE "docker|sha256|inspect|save|tag|buildx|image" desktop/scripts/prepare-runtime.mjs desktop/scripts/prepare-windows-runtime.mjs || true
+          echo "=== Entorno alrededor de prepare-runtime.mjs:82 ==="
+          nl -ba desktop/scripts/prepare-runtime.mjs | sed -n '55,105p'
+
       - name: Preparar runtime de Windows en Docker Linux
         shell: bash
         run: |
           cd nod
           pnpm run desktop:windows:prepare
+
+      - name: Diagnóstico Docker si falla prepare-runtime
+        if: failure()
+        shell: bash
+        run: |
+          echo "=== Docker images ==="
+          docker images -a --no-trunc
+          echo "=== Docker ps ==="
+          docker ps -a
+          echo "=== Docker buildx ls ==="
+          docker buildx ls
+          echo "=== Archivos recientes en nod/.local y desktop ==="
+          find nod/.local nod/desktop -maxdepth 3 -ls 2>/dev/null || true
 
       - name: Empaquetar salidas del runtime para Windows
         shell: bash
