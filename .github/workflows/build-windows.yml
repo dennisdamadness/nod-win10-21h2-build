@@ -4,8 +4,73 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-windows:
+  prepare-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo de parche
+        uses: actions/checkout@v4
+
+      - name: Clonar n8n-io/nod y aplicar parche en UTF-8 sin BOM
+        shell: bash
+        run: |
+          git clone https://github.com/n8n-io/nod.git nod
+          cd nod
+          git checkout 0e04b9c
+
+          python3 - <<'PY'
+          from pathlib import Path
+          src = Path("../nod-win10-21h2.patch")
+          data = src.read_bytes()
+          if data.startswith(b"\xff\xfe"):
+              text = data[2:].decode("utf-16-le")
+          elif data.startswith(b"\xef\xbb\xbf"):
+              text = data[3:].decode("utf-8")
+          else:
+              text = data.decode("utf-8")
+          text = text.replace("\r\n", "\n")
+          Path("/tmp/nod-win10-21h2.utf8.patch").write_text(text, encoding="utf-8", newline="\n")
+          PY
+
+          git apply --check --whitespace=fix /tmp/nod-win10-21h2.utf8.patch
+          git apply --whitespace=fix /tmp/nod-win10-21h2.utf8.patch
+          git diff --stat
+          grep -n "FROM " Dockerfile.workspace
+
+      - name: Configurar Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Habilitar Corepack (pnpm) e instalar dependencias
+        shell: bash
+        run: |
+          corepack enable
+          cd nod
+          pnpm install --frozen-lockfile
+
+      - name: Preparar runtime de Windows en Docker Linux
+        shell: bash
+        run: |
+          cd nod
+          pnpm run desktop:windows:prepare
+
+      - name: Empaquetar salidas del runtime para Windows
+        shell: bash
+        run: |
+          mkdir -p runtime-artifact
+          find nod -maxdepth 4 \( -name "*runtime*.tar*" -o -name "*Runtime*.tar*" -o -name "*.tar.gz" \) -exec cp -v {} runtime-artifact/ \;
+          ls -la runtime-artifact
+
+      - name: Subir artifact de runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: nod-windows-runtime
+          path: runtime-artifact/*
+          if-no-files-found: error
+
+  build-installer:
     runs-on: windows-latest
+    needs: prepare-runtime
     steps:
       - name: Checkout repo de parche
         uses: actions/checkout@v4
@@ -34,8 +99,12 @@ jobs:
 
           git apply --check --whitespace=fix $patchUtf8
           git apply --whitespace=fix $patchUtf8
-          git diff --stat
-          Select-String -Path Dockerfile.workspace -Pattern "FROM "
+
+      - name: Descargar artifact de runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: nod-windows-runtime
+          path: nod/runtime-artifact
 
       - name: Configurar Node.js 24
         uses: actions/setup-node@v4
@@ -64,28 +133,6 @@ jobs:
       - name: Instalar NSIS
         shell: pwsh
         run: choco install nsis -y
-
-      - name: Verificar y cambiar Docker a Linux containers
-        shell: pwsh
-        run: |
-          Write-Host "=== Estado inicial de Docker ==="
-          docker info --format "OS={{.OSType}} Arch={{.Architecture}}"
-          docker context ls
-
-          $dockerCli = "$Env:ProgramFiles\Docker\Docker\DockerCli.exe"
-          if (Test-Path $dockerCli) {
-            & $dockerCli -SwitchDaemon
-            Start-Sleep -Seconds 5
-          }
-
-          Write-Host "=== Estado posterior de Docker ==="
-          docker info --format "OS={{.OSType}} Arch={{.Architecture}}"
-
-      - name: Preparar runtime de Windows
-        shell: pwsh
-        run: |
-          Set-Location nod
-          pnpm run desktop:windows:prepare
 
       - name: Diagnosticar resolucion de @electron/packager
         shell: pwsh
