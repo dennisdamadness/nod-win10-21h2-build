@@ -80,7 +80,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p runtime-artifact
-          find nod -maxdepth 4 \( -name "*runtime*.tar*" -o -name "*Runtime*.tar*" -o -name "*.tar.gz" \) -exec cp -v {} runtime-artifact/ \;
+          cp -v nod/.local/windows-runtime-assets/manifest.json runtime-artifact/
+          cp -v nod/.local/windows-runtime-assets/guest.tar.gz runtime-artifact/
           ls -la runtime-artifact
 
       - name: Subir artifact de runtime
@@ -126,7 +127,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: nod-windows-runtime
-          path: nod/runtime-artifact
+          path: nod/.local/windows-runtime-assets
 
       - name: Configurar Node.js 24
         uses: actions/setup-node@v4
@@ -144,6 +145,8 @@ jobs:
         run: |
           corepack enable
           Set-Location nod
+          pnpm install --frozen-lockfile
+          Set-Location desktop
           pnpm install --frozen-lockfile
 
       - name: Ejecutar tests de instalacion en Windows
@@ -170,7 +173,7 @@ jobs:
           Test-Path desktop/node_modules/@electron/packager
 
           Write-Host "=== Import desde desktop/scripts ==="
-          node --input-type=module -e "import { createRequire } from 'node:module'; const req = createRequire(import.meta.url); console.log(req.resolve('@electron/packager', { paths: [process.cwd(), `${process.cwd()}/desktop`, `${process.cwd()}/desktop/scripts`] }));"
+          node --input-type=module -e 'import { createRequire } from "node:module"; const req = createRequire(import.meta.url); console.log(req.resolve("@electron/packager", { paths: [process.cwd(), process.cwd() + "/desktop", process.cwd() + "/desktop/scripts"] }));'
 
       - name: Compilar instalador Windows
         shell: pwsh
