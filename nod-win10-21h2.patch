@@ -1,5 +1,5 @@
 diff --git a/.github/scripts/desktop-release.mjs b/.github/scripts/desktop-release.mjs
-index 7db085a..cfff0d8 100644
+index 7db085a3..cfff0d83 100644
 --- a/.github/scripts/desktop-release.mjs
 +++ b/.github/scripts/desktop-release.mjs
 @@ -1125,7 +1125,7 @@ async function draftAll({ stageOnly = false } = {}) {
@@ -12,7 +12,7 @@ index 7db085a..cfff0d8 100644
      prepared,
      details,
 diff --git a/Dockerfile.workspace b/Dockerfile.workspace
-index 83aed66..0720ea6 100644
+index 83aed666..0720ea6f 100644
 --- a/Dockerfile.workspace
 +++ b/Dockerfile.workspace
 @@ -1,4 +1,4 @@
@@ -22,7 +22,7 @@ index 83aed66..0720ea6 100644
  RUN sh /tmp/install-rtk.sh
  
 diff --git a/README.md b/README.md
-index 8b4263f..fab6d0b 100644
+index 8b4263fd..fab6d0bd 100644
 --- a/README.md
 +++ b/README.md
 @@ -18,7 +18,7 @@
@@ -35,7 +35,7 @@ index 8b4263f..fab6d0b 100644
  
  <p align="center">
 diff --git a/deployment/n8n/install.ps1 b/deployment/n8n/install.ps1
-index 6ba9e74..be1c75f 100644
+index 6ba9e744..be1c75fa 100644
 --- a/deployment/n8n/install.ps1
 +++ b/deployment/n8n/install.ps1
 @@ -6,12 +6,13 @@
@@ -67,7 +67,7 @@ index 6ba9e74..be1c75f 100644
    $directory = Join-Path ([IO.Path]::GetTempPath()) ('nod-install-' + [Guid]::NewGuid())
    New-Item -ItemType Directory -Path $directory | Out-Null
 diff --git a/deployment/n8n/install.test.mjs b/deployment/n8n/install.test.mjs
-index 7ceb16a..738d1a2 100644
+index 7ceb16af..738d1a25 100644
 --- a/deployment/n8n/install.test.mjs
 +++ b/deployment/n8n/install.test.mjs
 @@ -341,13 +341,14 @@ test('CLI-INSTALL: Intel metadata, installer and executable use the same archite
@@ -195,10 +195,73 @@ index 7ceb16a..738d1a2 100644
    async () => {
      for (const options of [
        { missingApp: true },
+diff --git a/desktop/scripts/build-windows.mjs b/desktop/scripts/build-windows.mjs
+index d77c1513..bab39bb4 100644
+--- a/desktop/scripts/build-windows.mjs
++++ b/desktop/scripts/build-windows.mjs
+@@ -120,7 +120,9 @@ manifest.transport = {
+   sha256: await assetHash(join(installedRuntime, 'bin/docker.exe')),
+ };
+ await writeFile(join(installedRuntime, 'manifest.json'), JSON.stringify(manifest, null, 2));
+-await cp(join(assets, 'guest.tar.gz'), join(output, 'nod-Runtime-win32-x64.tar.gz'));
++const guest = join(output, 'nod-Runtime-win32-x64.tar.gz');
++await cp(join(assets, 'guest.tar.gz'), guest);
++const bundleRuntime = process.env.NOD_BUNDLE_WINDOWS_RUNTIME === 'true';
+ const installer = join(output, 'nod-Setup-x64.exe');
+ const nsis =
+   process.env.NOD_NSIS ||
+@@ -133,6 +135,7 @@ await run(
+     `/DOUTPUT=${installer}`,
+     `/DVERSION=${configuration.version}`,
+     `/DICON=${join(root, 'desktop/assets/nod.ico')}`,
++    ...(bundleRuntime ? [`/DRUNTIME=${guest}`] : []),
+     ...(signed
+       ? [
+           `/DNODE=${process.execPath}`,
+@@ -164,7 +167,6 @@ else {
+       releaseHighlights = releaseManifest.highlights.trim();
+   } catch {}
+ }
+-const guest = join(output, 'nod-Runtime-win32-x64.tar.gz');
+ await writeFile(
+   join(output, 'release-win32-x64.json'),
+   JSON.stringify(
+diff --git a/desktop/scripts/prepare-windows-runtime.mjs b/desktop/scripts/prepare-windows-runtime.mjs
+index 7ab89b6e..34b67a36 100644
+--- a/desktop/scripts/prepare-windows-runtime.mjs
++++ b/desktop/scripts/prepare-windows-runtime.mjs
+@@ -35,11 +35,16 @@ for (const image of images.images)
+   )
+     throw new Error('A Windows workload image failed its integrity check.');
+ for (const image of images.images) {
+-  image.size = Number(
+-    await run('docker', ['image', 'inspect', '--format', '{{.Size}}', image.id], {
++  const size = await run(
++    'docker',
++    ['image', 'inspect', '--format', '{{.Size}}', image.id],
++    { output: 'stdout' },
++  ).catch(() =>
++    run('docker', ['image', 'inspect', '--format', '{{.Size}}', image.reference], {
+       output: 'stdout',
+     }),
+   );
++  image.size = Number(size);
+   if (!Number.isSafeInteger(image.size) || image.size < 1 || image.size > 24 * 1024 ** 3)
+     throw new Error('A Windows workload image size is invalid.');
+ }
 diff --git a/desktop/scripts/windows-installer.nsi b/desktop/scripts/windows-installer.nsi
-index 036eabe..aee0d55 100644
+index 036eabed..7e909c81 100644
 --- a/desktop/scripts/windows-installer.nsi
 +++ b/desktop/scripts/windows-installer.nsi
+@@ -7,7 +7,7 @@ OutFile "${OUTPUT}"
+ InstallDir "$LOCALAPPDATA\Programs\nod"
+ InstallDirRegKey HKCU "Software\nod" "InstallDir"
+ RequestExecutionLevel user
+-SetCompressor /SOLID zlib
++SetCompressor zlib
+ !ifdef SIGNER
+   !uninstfinalize '"${NODE}" "${SIGNER}" "%1"' = 0
+ !endif
 @@ -25,13 +25,13 @@ AutoCloseWindow true
  
  Function .onInit
@@ -239,8 +302,45 @@ index 036eabe..aee0d55 100644
    wsl_done:
    ClearErrors
  FunctionEnd
+@@ -191,18 +195,28 @@ Section "nod"
+     SetErrorLevel 1
+     Abort
+   install_verified:
++  !ifdef RUNTIME
++    ClearErrors
++    SetOutPath "$INSTDIR\resources\engine\windows-runtime"
++    File "/oname=guest.tar.gz" "${RUNTIME}"
++    IfErrors install_failed
++    IfFileExists "$INSTDIR\resources\engine\windows-runtime\guest.tar.gz" 0 install_failed
++    SetOutPath "$INSTDIR"
++  !endif
+   ClearErrors
+   Rename "$INSTDIR\previous-resources\engine\windows-runtime\guest.tar.gz" "$INSTDIR\resources\engine\windows-runtime\guest.tar.gz"
+   ClearErrors
+   RMDir /r "$INSTDIR\previous-resources"
+-  IfFileExists "$EXEDIR\nod-Runtime-win32-x64.tar.gz" 0 runtime_copied
+-    ClearErrors
+-    CopyFiles /SILENT "$EXEDIR\nod-Runtime-win32-x64.tar.gz" "$INSTDIR\resources\engine\windows-runtime\guest.tar.gz"
+-    IfErrors 0 runtime_copied
+-      MessageBox MB_ICONSTOP "Nod could not copy its runtime. Check free disk space, then run this installer again." /SD IDOK
+-      SetErrorLevel 1
+-      Abort
+-  runtime_copied:
++  !ifndef RUNTIME
++    IfFileExists "$EXEDIR\nod-Runtime-win32-x64.tar.gz" 0 runtime_copied
++      ClearErrors
++      CopyFiles /SILENT "$EXEDIR\nod-Runtime-win32-x64.tar.gz" "$INSTDIR\resources\engine\windows-runtime\guest.tar.gz"
++      IfErrors 0 runtime_copied
++        MessageBox MB_ICONSTOP "Nod could not copy its runtime. Check free disk space, then run this installer again." /SD IDOK
++        SetErrorLevel 1
++        Abort
++    runtime_copied:
++  !endif
+   CreateDirectory "$SMPROGRAMS\Nod"
+   CreateShortcut "$SMPROGRAMS\Nod\Nod.lnk" "$INSTDIR\nod.exe"
+   CreateShortcut "$SMPROGRAMS\Nod\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
 diff --git a/docs/src/content/docs/deploy/desktop-app.mdx b/docs/src/content/docs/deploy/desktop-app.mdx
-index cd5a2e6..57863cb 100644
+index cd5a2e6f..57863cb5 100644
 --- a/docs/src/content/docs/deploy/desktop-app.mdx
 +++ b/docs/src/content/docs/deploy/desktop-app.mdx
 @@ -281,7 +281,7 @@ The Windows app has a few extra needs.
@@ -262,7 +362,7 @@ index cd5a2e6..57863cb 100644
  - Meta's WhatsApp Cloud API needs a public HTTPS callback. The QR connection works without one. The app doesn't relay webhooks to your computer.
  - Separate local installations start with their own profiles and do not sync or migrate data from a source install. To use the same assistant from several devices, connect them to one server.
 diff --git a/docs/src/content/docs/get-started/install-desktop.mdx b/docs/src/content/docs/get-started/install-desktop.mdx
-index e3301d2..950148d 100644
+index e3301d2a..950148d9 100644
 --- a/docs/src/content/docs/get-started/install-desktop.mdx
 +++ b/docs/src/content/docs/get-started/install-desktop.mdx
 @@ -69,10 +69,14 @@ Before it replaces Nod, the installer stops any old ShipIt update job and remove
@@ -285,7 +385,7 @@ index e3301d2..950148d 100644
  The desktop app does not support Windows on Arm. You can open a [self-hosted Nod server](/deploy/self-host/#open-a-remote-server-without-a-domain) in your browser instead.
  
 diff --git a/docs/src/content/docs/get-started/what-is-nod.mdx b/docs/src/content/docs/get-started/what-is-nod.mdx
-index 3b64a1e..a269be0 100644
+index 3b64a1e8..a269be09 100644
 --- a/docs/src/content/docs/get-started/what-is-nod.mdx
 +++ b/docs/src/content/docs/get-started/what-is-nod.mdx
 @@ -55,7 +55,7 @@ Nod is designed to check with you before it sends, posts or deletes anything you
@@ -298,7 +398,7 @@ index 3b64a1e..a269be0 100644
  | Updates  | Automatic on Mac and Windows; Linux bundle installs get the next bundle manually                                                                     | `git pull` and restart                      | [Update the server](/deploy/server-operations/)                 |
  
 diff --git a/docs/src/content/docs/windows/runners.mdx b/docs/src/content/docs/windows/runners.mdx
-index f406829..dec1320 100644
+index f406829c..dec13208 100644
 --- a/docs/src/content/docs/windows/runners.mdx
 +++ b/docs/src/content/docs/windows/runners.mdx
 @@ -130,7 +130,7 @@ The build takes about six minutes. It puts `nod-Setup-x64.exe` and `nod-Runtime-
@@ -311,7 +411,7 @@ index f406829..dec1320 100644
  | On the runner                       | To match a real computer                                                                                                                                                                                                                                                                                                            |
  | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 diff --git a/docs/src/pages/next.astro b/docs/src/pages/next.astro
-index 1e8d31d..22eef44 100644
+index 1e8d31d3..22eef446 100644
 --- a/docs/src/pages/next.astro
 +++ b/docs/src/pages/next.astro
 @@ -417,7 +417,7 @@ const stars = await fetch('https://api.github.com/repos/n8n-io/nod', { signal: A
@@ -324,7 +424,7 @@ index 1e8d31d..22eef44 100644
            </p>
          </details>
 diff --git a/scripts/start.mjs b/scripts/start.mjs
-index 1c5b6a6..31dd67b 100644
+index 1c5b6a61..31dd67be 100644
 --- a/scripts/start.mjs
 +++ b/scripts/start.mjs
 @@ -35,10 +35,31 @@ try {
@@ -361,26 +461,3 @@ index 1c5b6a6..31dd67b 100644
    const environment = await withLocalDatabase(process.cwd(), async (database) => {
      const settings = parseEnv(await readFile('.env', 'utf8'));
      const cpuLimit = (name, fallback) => {
-diff --git a/desktop/scripts/prepare-windows-runtime.mjs b/desktop/scripts/prepare-windows-runtime.mjs
-index 7ab89b6..34b67a3 100644
---- a/desktop/scripts/prepare-windows-runtime.mjs
-+++ b/desktop/scripts/prepare-windows-runtime.mjs
-@@ -35,11 +35,16 @@ for (const image of images.images)
-   )
-     throw new Error('A Windows workload image failed its integrity check.');
- for (const image of images.images) {
--  image.size = Number(
--    await run('docker', ['image', 'inspect', '--format', '{{.Size}}', image.id], {
-+  const size = await run(
-+    'docker',
-+    ['image', 'inspect', '--format', '{{.Size}}', image.id],
-+    { output: 'stdout' },
-+  ).catch(() =>
-+    run('docker', ['image', 'inspect', '--format', '{{.Size}}', image.reference], {
-       output: 'stdout',
-     }),
-   );
-+  image.size = Number(size);
-   if (!Number.isSafeInteger(image.size) || image.size < 1 || image.size > 24 * 1024 ** 3)
-     throw new Error('A Windows workload image size is invalid.');
- }

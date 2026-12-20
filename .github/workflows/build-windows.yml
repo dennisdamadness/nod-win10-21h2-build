@@ -89,6 +89,7 @@ jobs:
         with:
           name: nod-windows-runtime
           path: runtime-artifact/*
+          compression-level: 0
           if-no-files-found: error
 
   build-installer:
@@ -183,6 +184,8 @@ jobs:
 
       - name: Compilar instalador Windows
         shell: pwsh
+        env:
+          NOD_BUNDLE_WINDOWS_RUNTIME: 'true'
         run: |
           Set-Location nod
           pnpm run desktop:windows:build
@@ -193,7 +196,7 @@ jobs:
           name: nod-windows-10-21h2-installer
           path: |
             nod/dist/windows/nod-Setup-x64.exe
-            nod/dist/windows/nod-Runtime-win32-x64.tar.gz
             nod/dist/windows/SHA256SUMS
             nod/dist/windows/release-win32-x64.json
+          compression-level: 0
           if-no-files-found: error
