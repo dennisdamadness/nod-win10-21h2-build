@@ -175,6 +175,12 @@ jobs:
           Write-Host "=== Import desde desktop/scripts ==="
           node --input-type=module -e 'import { createRequire } from "node:module"; const req = createRequire(import.meta.url); console.log(req.resolve("@electron/packager", { paths: [process.cwd(), process.cwd() + "/desktop", process.cwd() + "/desktop/scripts"] }));'
 
+      - name: Compilar UI web
+        shell: pwsh
+        run: |
+          Set-Location nod
+          pnpm exec vite build
+
       - name: Compilar instalador Windows
         shell: pwsh
         run: |
