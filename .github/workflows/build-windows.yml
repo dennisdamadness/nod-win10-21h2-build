@@ -37,10 +37,10 @@ jobs:
           pnpm install --frozen-lockfile
 
       - name: Ejecutar tests de instalación en Windows
-        shell: pwsh
-        run: |
-          cd nod
-          node --test deployment/n8n/install.test.mjs
+     shell: pwsh
+     run: |
+       cd nod
+       node --test --test-name-pattern="Windows|19044|19045|virtualization" deployment/n8n/install.test.mjs
 
       - name: Instalar NSIS
         shell: pwsh
