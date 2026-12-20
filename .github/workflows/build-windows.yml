@@ -34,6 +34,25 @@ jobs:
 
           git apply --check --whitespace=fix $patchUtf8
           git apply --whitespace=fix $patchUtf8
+
+          Write-Host "=== Inspeccionando manifest linux/amd64 para rust:1.100.0-bookworm ==="
+          docker buildx imagetools inspect rust:1.100.0-bookworm
+
+          $dockerfile = Get-Content Dockerfile.workspace -Raw
+          if ($dockerfile -match 'FROM rust:1\.100\.0-bookworm@sha256:[0-9a-f]+ AS rtk') {
+            $manifestJson = docker manifest inspect rust:1.100.0-bookworm 2>$null
+            if ($LASTEXITCODE -eq 0 -and $manifestJson) {
+              $manifest = $manifestJson | ConvertFrom-Json
+              $amd64Digest = ($manifest.manifests | Where-Object {
+                $_.platform.architecture -eq 'amd64' -and $_.platform.os -eq 'linux'
+              } | Select-Object -First 1).digest
+              if ($amd64Digest) {
+                $dockerfile = $dockerfile -replace 'rust:1\.100\.0-bookworm@sha256:[0-9a-f]+', "rust:1.100.0-bookworm@$amd64Digest"
+                [System.IO.File]::WriteAllText((Resolve-Path Dockerfile.workspace), ($dockerfile -replace "`r`n", "`n"), [System.Text.UTF8Encoding]::new($false))
+              }
+            }
+          }
+
           git diff --stat
           Select-String -Path Dockerfile.workspace -Pattern "FROM "
 
