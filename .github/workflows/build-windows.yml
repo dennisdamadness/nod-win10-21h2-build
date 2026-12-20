@@ -10,14 +10,31 @@ jobs:
       - name: Checkout repo de parche
         uses: actions/checkout@v4
 
-      - name: Clonar n8n-io/nod en commit base 0e04b9c
+      - name: Clonar n8n-io/nod y aplicar parche en UTF-8 sin BOM
         shell: pwsh
         run: |
           git clone https://github.com/n8n-io/nod.git nod
-          cd nod
+          Set-Location nod
           git checkout 0e04b9c
-          git apply --check --whitespace=fix ../nod-win10-21h2.patch
-          git apply --whitespace=fix ../nod-win10-21h2.patch
+
+          $patchSrc = Resolve-Path ..\nod-win10-21h2.patch
+          $patchUtf8 = Join-Path $env:RUNNER_TEMP 'nod-win10-21h2.utf8.patch'
+          $bytes = [System.IO.File]::ReadAllBytes($patchSrc)
+
+          if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
+            $text = [System.Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2)
+          } elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+            $text = [System.Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3)
+          } else {
+            $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+          }
+
+          $text = $text -replace "`r`n", "`n"
+          [System.IO.File]::WriteAllText($patchUtf8, $text, [System.Text.UTF8Encoding]::new($false))
+
+          git apply --check --whitespace=fix $patchUtf8
+          git apply --whitespace=fix $patchUtf8
+          git diff --stat
           Select-String -Path Dockerfile.workspace -Pattern "FROM "
 
       - name: Configurar Node.js 24
@@ -35,13 +52,13 @@ jobs:
         shell: pwsh
         run: |
           corepack enable
-          cd nod
+          Set-Location nod
           pnpm install --frozen-lockfile
 
-      - name: Ejecutar tests de instalación en Windows
+      - name: Ejecutar tests de instalacion en Windows
         shell: pwsh
         run: |
-          cd nod
+          Set-Location nod
           node --test --test-name-pattern="Windows|19044|19045|virtualization" deployment/n8n/install.test.mjs
 
       - name: Instalar NSIS
@@ -51,13 +68,13 @@ jobs:
       - name: Preparar runtime de Windows
         shell: pwsh
         run: |
-          cd nod
+          Set-Location nod
           pnpm run desktop:windows:prepare
 
       - name: Diagnosticar resolucion de @electron/packager
         shell: pwsh
         run: |
-          cd nod
+          Set-Location nod
           Write-Host "=== Workspace & lockfile ==="
           Get-Content pnpm-workspace.yaml -ErrorAction SilentlyContinue
           Select-String -Path package.json, desktop/package.json, pnpm-lock.yaml -Pattern "@electron/packager" -ErrorAction SilentlyContinue
@@ -73,7 +90,7 @@ jobs:
       - name: Compilar instalador Windows
         shell: pwsh
         run: |
-          cd nod
+          Set-Location nod
           pnpm run desktop:windows:build
 
       - name: Subir instalador (.exe) como artifact
